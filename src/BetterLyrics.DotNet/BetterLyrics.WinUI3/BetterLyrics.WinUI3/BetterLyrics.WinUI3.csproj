@@ -30,6 +30,11 @@
         <Content Include="..\..\..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="..\..\..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="..\..\..\..\THIRD-PARTY-NOTICES.json" Link="THIRD-PARTY-NOTICES.json" CopyToOutputDirectory="PreserveNewest" />
+        <!-- Bundled NDI runtime: tools/ndi-runtime is unpacked into the Native folder by
+             tools/packaging/build-package.ps1 before MSBuild runs, then packaged from here. -->
+        <None Remove="Native/**" />
+        <Content Include="Native/Processing.NDI.Lib.x64.dll" Link="Processing.NDI.Lib.x64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Include="Native/libndi_licenses.txt" Link="libndi_licenses.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <Content Include="Logo.Dev.ico" Condition="'$(BetterLyricsChannel)' == 'Dev'">
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </Content>
