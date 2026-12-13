@@ -86,6 +86,9 @@ public sealed partial class NowPlayingWindow : BaseWindow,
     // 停靠前是否处于真全屏（退出全屏才能移动窗口，恢复时要还原）
     private bool _parkedWasFullScreen;
 
+    // 正在执行停靠（切换 presenter 会同步触发 Changed，用这个标记避免把“全屏”设置写坏）
+    private bool _parking;
+
     protected override bool EnableAppThemeChangeSync => false;
 
     public LyricsWindowStatus LyricsWindowStatus { get; }
@@ -670,13 +673,14 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
         // 真全屏时先退回窗口态，否则 MoveAndResize 可能失败。
         _parkedWasFullScreen = appWindow.Presenter?.Kind == AppWindowPresenterKind.FullScreen;
-        if (_parkedWasFullScreen)
-        {
-            appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-        }
-
+        _parking = true;
         try
         {
+            if (_parkedWasFullScreen)
+            {
+                appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            }
+
             var position = appWindow.Position;
             var size = appWindow.Size;
             var width = Math.Max(size.Width, 1);
@@ -705,6 +709,10 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             _logger.LogWarning(ex, "Failed to park lyrics window \"{Name}\"; closing normally.",
                 LyricsWindowStatus.Name);
             return false;
+        }
+        finally
+        {
+            _parking = false;
         }
     }
 
@@ -827,7 +835,7 @@ public sealed partial class NowPlayingWindow : BaseWindow,
                     LockButton.Visibility = Visibility.Visible;
 
                     // 停靠到屏幕外只是为了能移动窗口退出全屏，别把“全屏”这个用户设置改掉。
-                    if (_parkedBounds == null) LyricsWindowStatus.IsFullscreen = false;
+                    if (!_parking && _parkedBounds == null) LyricsWindowStatus.IsFullscreen = false;
                 }
             }
             else if (presenter?.Kind == AppWindowPresenterKind.FullScreen)
