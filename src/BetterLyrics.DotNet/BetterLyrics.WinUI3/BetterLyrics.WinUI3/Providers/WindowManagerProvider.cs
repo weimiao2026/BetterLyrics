@@ -377,6 +377,12 @@ public class WindowManagerProvider : IWindowManagerProvider
             // alone does not always leave the minimized state, so restore first.
             RestoreWindowIfMinimized(castedWindow);
 
+            // 被停靠到屏幕外（为保持 Spout/NDI 输出）的窗口，在再次打开时先回到原位。
+            if (window is NowPlayingWindow parkedWindow)
+            {
+                parkedWindow.RestoreFromOutputPark();
+            }
+
             castedWindow.Activate();
             castedWindow.SetForegroundWindow();
 
