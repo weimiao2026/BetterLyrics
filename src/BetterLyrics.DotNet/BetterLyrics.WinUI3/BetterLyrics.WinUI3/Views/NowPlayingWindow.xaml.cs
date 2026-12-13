@@ -459,6 +459,9 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
     public void ShowFromVisibilityPolicy()
     {
+        // 已停靠（屏幕外）的窗口本来就在出帧，可见性策略不要把它挪回显示器。
+        if (_parkedBounds != null) return;
+
         var status = LyricsWindowStatus;
 
         MoveToTargetMonitorIfNeeded();
@@ -676,11 +679,16 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             var width = Math.Max(size.Width, 1);
             var height = Math.Max(size.Height, 1);
 
+            // 退出全屏后窗口会带上边框，客户区比外框小；补上差值，保证 NDI/Spout 输出分辨率不变。
+            var client = appWindow.ClientSize;
+            var extraWidth = Math.Max(size.Width - client.Width, 0);
+            var extraHeight = Math.Max(size.Height - client.Height, 0);
+
             _parkedBounds = new AppRect(position.X, position.Y, width, height);
             _parkedShownInSwitchers = LyricsWindowStatus.IsShownInSwitchers;
 
             _windowManagerProvider.SetIsShownInSwitchers(this, false);
-            appWindow.MoveAndResize(new RectInt32(ParkedOffsetX, 0, width, height));
+            appWindow.MoveAndResize(new RectInt32(ParkedOffsetX, 0, width + extraWidth, height + extraHeight));
 
             // 不要置 IsUserHidden：LyricsWindowVisibilityService 会把它当成“用户隐藏”，
             // 立刻调用 Hide()，窗口一旦隐藏 Win2D 就停止出帧，Spout/NDI 随之中断。
