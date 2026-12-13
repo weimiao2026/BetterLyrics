@@ -312,7 +312,29 @@ namespace BetterLyrics.Core.Constants
         -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $packageDir "bin/$Platform/Release") `
         -Recurse -Force -ErrorAction SilentlyContinue
-
+    # NDI: unpack the bundled runtime next to the app sources so the Content items in
+    # BetterLyrics.WinUI3.csproj pick it up during publish and packaging.
+    $ndiRuntimeDir = Join-Path $repoRoot 'tools/ndi-runtime'
+    $ndiZipPath = Join-Path $ndiRuntimeDir 'Processing.NDI.Lib.x64.dll.zip'
+    $ndiNativeDir = Join-Path $repoRoot 'src/BetterLyrics.DotNet/BetterLyrics.WinUI3/BetterLyrics.WinUI3/Native'
+    if (Test-Path -LiteralPath $ndiZipPath -PathType Leaf) {
+        New-Item -ItemType Directory -Force -Path $ndiNativeDir | Out-Null
+        Expand-Archive -LiteralPath $ndiZipPath -DestinationPath $ndiNativeDir -Force
+        $ndiLicense = Join-Path $ndiRuntimeDir 'libndi_licenses.txt'
+        if (Test-Path -LiteralPath $ndiLicense -PathType Leaf) {
+            Copy-Item -LiteralPath $ndiLicense -Destination $ndiNativeDir -Force
+        }
+        $ndiDll = Join-Path $ndiNativeDir 'Processing.NDI.Lib.x64.dll'
+        if (Test-Path -LiteralPath $ndiDll -PathType Leaf) {
+            Write-Host "::notice title=NDI bundle::Unpacked $([math]::Round((Get-Item -LiteralPath $ndiDll).Length/1MB,1)) MB NDI runtime to Native folder"
+        }
+        else {
+            Write-Host "::warning title=NDI bundle::Extraction produced no Processing.NDI.Lib.x64.dll"
+        }
+    }
+    else {
+        Write-Host "::notice title=NDI bundle::No tools/ndi-runtime zip found, packaging without bundled NDI"
+    }
     $arguments = @(
         $wapproj,
         '-nologo',
@@ -433,7 +455,16 @@ try {
                 throw "The package does not contain $requiredNotice. Check the Content items in BetterLyrics.WinUI3.csproj."
             }
         }
-    }
+        $ndiPayloads = @('Processing.NDI.Lib.x64.dll', 'libndi_licenses.txt')
+        foreach ($ndiPayload in $ndiPayloads) {
+            $ndiEntry = $msixArchive.Entries | Where-Object { $_.Name -eq $ndiPayload } | Select-Object -First 1
+            if ($null -eq $ndiEntry) {
+                Write-Host "::warning title=NDI bundle::The package is missing $ndiPayload"
+            }
+            else {
+                Write-Host "::notice title=NDI bundle::Package contains $ndiPayload ($([math]::Round($ndiEntry.Length/1MB,1)) MB)"
+            }
+        }    }
     finally {
         $msixArchive.Dispose()
     }
