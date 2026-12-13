@@ -682,7 +682,8 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             _windowManagerProvider.SetIsShownInSwitchers(this, false);
             appWindow.MoveAndResize(new RectInt32(ParkedOffsetX, 0, width, height));
 
-            LyricsWindowStatus.IsUserHidden = true;
+            // 不要置 IsUserHidden：LyricsWindowVisibilityService 会把它当成“用户隐藏”，
+            // 立刻调用 Hide()，窗口一旦隐藏 Win2D 就停止出帧，Spout/NDI 随之中断。
 
             _logger.LogInformation(
                 "Parked lyrics window \"{Name}\" off-screen to keep Spout/NDI output alive.",
@@ -709,7 +710,6 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         _parkedBounds = null;
         _windowManagerProvider.SetIsShownInSwitchers(this, _parkedShownInSwitchers);
         _windowManagerProvider.MoveAndResize(this, bounds);
-        LyricsWindowStatus.IsUserHidden = false;
 
         _logger.LogInformation("Restored parked lyrics window \"{Name}\".", LyricsWindowStatus.Name);
     }
