@@ -341,8 +341,16 @@ namespace BetterLyrics.Core.Constants
         $arguments += "-p:PackageCertificatePassword=$PfxPassword"
     }
 
-    & $msbuild @arguments
+    $msbuildLog = Join-Path $repoRoot 'msbuild.log'
+    & $msbuild @arguments 2>&1 | Tee-Object -FilePath $msbuildLog
     if ($LASTEXITCODE -ne 0) {
+        $tail = @(Get-Content -LiteralPath $msbuildLog -Tail 30 -ErrorAction SilentlyContinue |
+            Where-Object { $_.Trim() -ne '' } | Select-Object -Last 10)
+        $msg = ($tail -join ' || ')
+        if ($msg.Length -gt 900) { $msg = $msg.Substring($msg.Length - 900) }
+        $msg = $msg.Replace('%','%25').Replace("`",'').Replace("`
+",'%0A')
+        Write-Host "::error title=MSBuild failed::$msg"
         throw "MSBuild failed with exit code $LASTEXITCODE."
     }
 }
