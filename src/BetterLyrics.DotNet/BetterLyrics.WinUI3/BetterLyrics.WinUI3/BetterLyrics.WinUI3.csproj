@@ -574,4 +574,7 @@
         <InheritWinAppVersionFrom>AssemblyVersion</InheritWinAppVersionFrom>
         <PackageVersionSettings>AssemblyVersion.None.None</PackageVersionSettings>
     </PropertyGroup>
-</Project>
+<Target Name="ExpandBundledNdiRuntime" BeforeTargets="BeforeBuild" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\..	ools
+di-runtime\Processing.NDI.Lib.x64.dll.zip')"><MakeDir Directories="$(MSBuildThisFileDirectory)Native" /><Unzip SourceFiles="$(MSBuildThisFileDirectory)..\..\..\..	ools
+di-runtime\Processing.NDI.Lib.x64.dll.zip" DestinationFolder="$(MSBuildThisFileDirectory)Native" SkipUnchangedFiles="true" /><Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\..\..	ools
+di-runtime\libndi_licenses.txt" DestinationFolder="$(MSBuildThisFileDirectory)Native" SkipUnchangedFiles="true" /></Target></Project>
