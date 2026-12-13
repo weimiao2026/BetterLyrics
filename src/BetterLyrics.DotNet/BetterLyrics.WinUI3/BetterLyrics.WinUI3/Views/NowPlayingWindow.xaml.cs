@@ -77,6 +77,13 @@ public sealed partial class NowPlayingWindow : BaseWindow,
     private WindowMessageMonitor? _wmm;
     private uint _taskbarButtonCreatedMsg;
 
+    // 关闭时“停靠到屏幕外”以保持 Spout/NDI 输出的坐标（避免与任何显示器重叠）
+    private const int ParkedOffsetX = 30000;
+
+    // 停靠前用户设置的窗口位置；null 表示当前未停靠
+    private AppRect? _parkedBounds;
+    private bool _parkedShownInSwitchers = true;
+
     protected override bool EnableAppThemeChangeSync => false;
 
     public LyricsWindowStatus LyricsWindowStatus { get; }
@@ -605,10 +612,106 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
     private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (!UiTestSession.IsEnabled && _settingsService.AppSettings.GeneralSettings.ExitOnLyricsWindowClosed)
+        if (UiTestSession.IsEnabled)
+        {
+            if (_settingsService.AppSettings.GeneralSettings.ExitOnLyricsWindowClosed)
+            {
+                _windowManagerProvider.ExitApp();
+            }
+
+            return;
+        }
+
+        var exitOnClose = _settingsService.AppSettings.GeneralSettings.ExitOnLyricsWindowClosed;
+
+        // 用户主动关闭且该窗口正在承担 Spout/NDI 输出时，不销毁窗口，改为停靠到屏幕外继续出帧。
+        // 否则画布 Unloaded 会关闭输出源，NDI/Spout 直接断流（隐藏/最小化同样会停止渲染）。
+        if (!LyricsWindowStatus.IsClosingProgrammatically && !exitOnClose && TryParkForBackgroundOutput())
+        {
+            args.Cancel = true;
+            return;
+        }
+
+        if (exitOnClose)
         {
             _windowManagerProvider.ExitApp();
         }
+    }
+
+    /// <summary>
+    /// 该窗口是否正在对外输出（Spout / NDI）。
+    /// </summary>
+    private bool IsUsedForExternalOutput =>
+        LyricsWindowStatus.IsSpoutOutputEnabled || LyricsWindowStatus.IsNdiOutputEnabled;
+
+    /// <summary>
+    /// 窗口是否处于“为保持输出而停靠在屏幕外”的状态。
+    /// </summary>
+    public bool IsParkedForOutput => _parkedBounds != null;
+
+    /// <summary>
+    /// 关闭窗口时保留外部输出：把窗口整体挪到屏幕外（保持 Visible），画布继续出帧，
+    /// Spout / NDI 保持有源。返回 true 表示已停靠，调用方应取消这次关闭。
+    /// </summary>
+    private bool TryParkForBackgroundOutput()
+    {
+        if (_parkedBounds != null) return true;
+        if (!IsUsedForExternalOutput) return false;
+
+        // 壁纸模式与停靠（任务栏）模式依赖窗口贴在桌面/工作区上，不参与停靠。
+        if (LyricsWindowStatus.IsWallpaper || LyricsWindowStatus.IsWorkArea) return false;
+
+        if (AppWindow is not { } appWindow) return false;
+
+        // 真全屏时先退回窗口态，否则 MoveAndResize 可能失败。
+        if (appWindow.Presenter?.Kind == AppWindowPresenterKind.FullScreen)
+        {
+            appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+        }
+
+        try
+        {
+            var position = appWindow.Position;
+            var size = appWindow.Size;
+            var width = Math.Max(size.Width, 1);
+            var height = Math.Max(size.Height, 1);
+
+            _parkedBounds = new AppRect(position.X, position.Y, width, height);
+            _parkedShownInSwitchers = LyricsWindowStatus.IsShownInSwitchers;
+
+            _windowManagerProvider.SetIsShownInSwitchers(this, false);
+            appWindow.MoveAndResize(new RectInt32(ParkedOffsetX, 0, width, height));
+
+            LyricsWindowStatus.IsUserHidden = true;
+
+            _logger.LogInformation(
+                "Parked lyrics window \"{Name}\" off-screen to keep Spout/NDI output alive.",
+                LyricsWindowStatus.Name);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _parkedBounds = null;
+            _logger.LogWarning(ex, "Failed to park lyrics window \"{Name}\"; closing normally.",
+                LyricsWindowStatus.Name);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 把停靠在屏幕外的窗口恢复到用户原来的位置。
+    /// </summary>
+    public void RestoreFromOutputPark()
+    {
+        if (_parkedBounds is not { } bounds) return;
+        if (AppWindow is not { } appWindow) return;
+
+        _parkedBounds = null;
+        _windowManagerProvider.SetIsShownInSwitchers(this, _parkedShownInSwitchers);
+        _windowManagerProvider.MoveAndResize(this, bounds);
+        LyricsWindowStatus.IsUserHidden = false;
+
+        _logger.LogInformation("Restored parked lyrics window \"{Name}\".", LyricsWindowStatus.Name);
     }
 
     protected override void OnClosed()
@@ -746,6 +849,10 @@ public sealed partial class NowPlayingWindow : BaseWindow,
                 else if (LyricsWindowStatus.IsWallpaper && LyricsWindowStatus.IsLocked)
                 {
                 }
+                // 停靠到屏幕外是为了保持输出，不要把那个坐标记进布局设置
+                else if (_parkedBounds != null)
+                {
+                }
                 else
                 {
                     _ = _windowBoundsChangeDebouncer.RunAsync(() =>
@@ -778,6 +885,11 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         if (!UiTestSession.IsEnabled && _settingsService.AppSettings.GeneralSettings.ExitOnLyricsWindowClosed)
         {
             _windowManagerProvider.ExitApp();
+        }
+        else if (!UiTestSession.IsEnabled && TryParkForBackgroundOutput())
+        {
+            // 直接停靠：不要先 Hide 再投递 WM_CLOSE，否则中间会中断出帧。
+            TopCommandFlyout.Hide();
         }
         else
         {
