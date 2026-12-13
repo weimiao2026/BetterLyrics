@@ -826,7 +826,8 @@ public sealed partial class NowPlayingWindow : BaseWindow,
                     MinimizeButton.Visibility = Visibility.Visible;
                     LockButton.Visibility = Visibility.Visible;
 
-                    LyricsWindowStatus.IsFullscreen = false;
+                    // 停靠到屏幕外只是为了能移动窗口退出全屏，别把“全屏”这个用户设置改掉。
+                    if (_parkedBounds == null) LyricsWindowStatus.IsFullscreen = false;
                 }
             }
             else if (presenter?.Kind == AppWindowPresenterKind.FullScreen)
