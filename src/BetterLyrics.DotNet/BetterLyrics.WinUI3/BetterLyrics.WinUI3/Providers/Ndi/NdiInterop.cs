@@ -12,7 +12,7 @@ namespace BetterLyrics.WinUI3.Providers.Ndi;
 /// </summary>
 internal static class NdiInterop
 {
-    private const int FourCcBgra = 0x41475242; // 'B' 'G' 'R' 'A'
+    private const int FourCcBgra = 0x41524742; // 'B' 'G' 'R' 'A'
     private const int FrameFormatProgressive = 1;
     internal const long SynthesizeTimecode = long.MaxValue;
 
