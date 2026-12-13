@@ -178,6 +178,14 @@ public sealed class LyricsWindowVisibilityService : ILyricsWindowVisibilityServi
 
         var window = _windowManagerProvider.GetNowPlayingWindow(status) as NowPlayingWindow;
 
+        // 已停靠到屏幕外（用户关闭但仍在承担 Spout/NDI 输出）的窗口不再参与可见性策略，
+        // 否则策略会把它隐藏（断帧）或挪回显示器（用户以为窗口没关掉）。
+        if (window is { IsParkedForOutput: true })
+        {
+            _logger.LogDebug("Skipped lyrics window \"{Name}\" because it is parked for Spout/NDI output.", status.Name);
+            return;
+        }
+
         if (window != null && _windowManagerProvider.IsWindowMinimized(window))
         {
             _logger.LogDebug("Skipped lyrics window \"{Name}\" because the user minimized it.", status.Name);
