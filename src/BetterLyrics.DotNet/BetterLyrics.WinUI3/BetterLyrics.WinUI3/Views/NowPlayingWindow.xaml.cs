@@ -82,7 +82,9 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
     // 停靠前用户设置的窗口位置；null 表示当前未停靠
     private AppRect? _parkedBounds;
-    private bool _parkedShownInSwitchers = true;
+
+    // 停靠前是否处于真全屏（退出全屏才能移动窗口，恢复时要还原）
+    private bool _parkedWasFullScreen;
 
     protected override bool EnableAppThemeChangeSync => false;
 
@@ -667,7 +669,8 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         if (AppWindow is not { } appWindow) return false;
 
         // 真全屏时先退回窗口态，否则 MoveAndResize 可能失败。
-        if (appWindow.Presenter?.Kind == AppWindowPresenterKind.FullScreen)
+        _parkedWasFullScreen = appWindow.Presenter?.Kind == AppWindowPresenterKind.FullScreen;
+        if (_parkedWasFullScreen)
         {
             appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         }
@@ -685,9 +688,7 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             var extraHeight = Math.Max(size.Height - client.Height, 0);
 
             _parkedBounds = new AppRect(position.X, position.Y, width, height);
-            _parkedShownInSwitchers = LyricsWindowStatus.IsShownInSwitchers;
 
-            _windowManagerProvider.SetIsShownInSwitchers(this, false);
             appWindow.MoveAndResize(new RectInt32(ParkedOffsetX, 0, width + extraWidth, height + extraHeight));
 
             // 不要置 IsUserHidden：LyricsWindowVisibilityService 会把它当成“用户隐藏”，
@@ -716,8 +717,13 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         if (AppWindow is not { } appWindow) return;
 
         _parkedBounds = null;
-        _windowManagerProvider.SetIsShownInSwitchers(this, _parkedShownInSwitchers);
         _windowManagerProvider.MoveAndResize(this, bounds);
+
+        if (_parkedWasFullScreen)
+        {
+            _parkedWasFullScreen = false;
+            appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        }
 
         _logger.LogInformation("Restored parked lyrics window \"{Name}\".", LyricsWindowStatus.Name);
     }
