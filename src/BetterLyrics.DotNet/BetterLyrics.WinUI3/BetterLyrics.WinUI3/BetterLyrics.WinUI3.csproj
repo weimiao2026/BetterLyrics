@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
         <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
@@ -574,19 +574,4 @@
         <InheritWinAppVersionFrom>AssemblyVersion</InheritWinAppVersionFrom>
         <PackageVersionSettings>AssemblyVersion.None.None</PackageVersionSettings>
     </PropertyGroup>
-    <ItemGroup>
-        <Content Include="Native/Processing.NDI.Lib.x64.dll" Link="Processing.NDI.Lib.x64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-        <Content Include="Native/libndi_licenses.txt" Link="libndi_licenses.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    </ItemGroup>
-    <Target Name="BundleNdiRuntime" BeforeTargets="BeforeBuild">
-        <PropertyGroup>
-            <_NdiBundleDir>$(MSBuildThisFileDirectory)../../../../tools/ndi-runtime</_NdiBundleDir>
-            <_NdiNativeDir>$(MSBuildThisFileDirectory)Native</_NdiNativeDir>
-            <_NdiZipPath>$(_NdiBundleDir)/Processing.NDI.Lib.x64.dll.zip</_NdiZipPath>
-            <_NdiLicense>$(_NdiBundleDir)/libndi_licenses.txt</_NdiLicense>
-        </PropertyGroup>
-        <MakeDir Directories="$(_NdiNativeDir)" />
-        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;Expand-Archive -LiteralPath '$(_NdiZipPath)' -DestinationPath '$(_NdiNativeDir)' -Force; Copy-Item '$(_NdiLicense)' '$(_NdiNativeDir)' -Force&quot;" Condition="Exists('$(_NdiZipPath)')" />
-        <Error Condition="!Exists('$(_NdiNativeDir)/Processing.NDI.Lib.x64.dll')" Text="NDI-BUNDLE-MISSING: Processing.NDI.Lib.x64.dll was not placed in the Native folder" />
-    </Target>
 </Project>
