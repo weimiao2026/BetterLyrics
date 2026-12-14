@@ -66,6 +66,12 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
     [ObservableProperty] public partial bool IsDefault { get; set; } = false;
 
     /// <summary>
+    /// 用户手动关闭过这个窗口。为 true 时下次启动不再自动打开，
+    /// 直到用户再次手动打开该窗口（打开时会被清零）。
+    /// </summary>
+    [ObservableProperty] public partial bool IsAutoOpenSuppressed { get; set; } = false;
+
+    /// <summary>
     /// Runtime GDI source name (for example <c>\\.\DISPLAY1</c>) resolved from
     /// <see cref="MonitorDevicePath"/> on the current display topology. Do not use it as the
     /// persisted identity.
@@ -449,6 +455,14 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
     partial void OnTitleBarAreaChanged(TitleBarArea value) =>
         WeakReferenceMessenger.Default.Send(new LyricsWindowTitleBarAreaChangedMessage(this, value));
 
+    /// <summary>
+    /// 用户重新把它勾成“默认窗口”，说明希望它开机自动出现，撤销上次手动关闭的记忆。
+    /// </summary>
+    partial void OnIsDefaultChanged(bool value)
+    {
+        if (value) IsAutoOpenSuppressed = false;
+    }
+
     partial void OnIsKeepScreenOpenChanged(bool value) =>
         WeakReferenceMessenger.Default.Send(new LyricsWindowKeepScreenOpenChangedMessage(this, value));
 
@@ -465,6 +479,7 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
             Id = Id,
             Name = Name,
             IsDefault = IsDefault,
+            IsAutoOpenSuppressed = IsAutoOpenSuppressed,
             MonitorDeviceName = MonitorDeviceName,
             MonitorDevicePath = MonitorDevicePath,
             MonitorEdid = MonitorEdid,
