@@ -296,10 +296,11 @@ public class WindowManagerProvider : IWindowManagerProvider
         return obj is Window window && User32.IsIconic(WindowNative.GetWindowHandle(window));
     }
 
-    public T OpenOrShowWindow<T>(LyricsWindowStatus? status = null)
+    public T OpenOrShowWindow<T>(LyricsWindowStatus? status = null, bool parkOnStartup = false)
     {
         // 有人（用户）要这个歌词窗口，就撤销“上次手动关闭”的记忆，下次启动恢复自动打开。
-        if (typeof(T) == typeof(NowPlayingWindow) && status is { IsAutoOpenSuppressed: true })
+        // parkOnStartup 是启动时给“被关掉但仍在对外输出”的窗口静默停靠，不算用户主动打开。
+        if (!parkOnStartup && typeof(T) == typeof(NowPlayingWindow) && status is { IsAutoOpenSuppressed: true })
         {
             status.IsAutoOpenSuppressed = false;
             _logger.LogInformation(
@@ -318,7 +319,7 @@ public class WindowManagerProvider : IWindowManagerProvider
             {
                 if (status == null) throw new NullReferenceException(nameof(status));
 
-                window = new NowPlayingWindow(status);
+                window = new NowPlayingWindow(status, parkOnStartup);
             }
             else if (typeof(T) == typeof(SettingsWindow))
             {
