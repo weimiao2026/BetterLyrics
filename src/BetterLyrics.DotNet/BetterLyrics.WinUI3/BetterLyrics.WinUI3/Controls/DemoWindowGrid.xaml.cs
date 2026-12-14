@@ -112,8 +112,11 @@ public sealed partial class DemoWindowGrid : UserControl
         if (window != null)
         {
             // 用户在窗口管理里手动关闭：记住这次操作，下次启动不再自动打开。
+            // 注意走“用户关闭”路径（不做程序化标记）：开着 Spout/NDI 时窗口会停靠到屏幕外继续出帧，
+            // 输出开关仍然是唯一的信号开关，投屏关闭不会把信号一起掐掉。
             data.IsAutoOpenSuppressed = true;
-            _windowManagerProvider.CloseWindow(window);
+            _windowManagerProvider.PrepareWindowClosing(window);
+            window.Close();
         }
     }
 

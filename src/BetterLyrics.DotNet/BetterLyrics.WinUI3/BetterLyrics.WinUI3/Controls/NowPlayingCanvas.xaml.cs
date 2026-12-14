@@ -315,6 +315,7 @@ public sealed partial class NowPlayingCanvas : BaseUserControl,
     private TimeSpan _songPositionWithOffset;
     private readonly ISpoutTextureProvider _spoutHook = Ioc.Default.GetRequiredService<ISpoutTextureProvider>();
     private readonly INdiOutputProvider _ndiHook = Ioc.Default.GetRequiredService<INdiOutputProvider>();
+    private CanvasAnimatedControl? _canvasControl;
     private (int Start, int End) _visibleRange;
 
     public TimeSpan SongPosition => _songPosition;
@@ -1350,7 +1351,12 @@ public sealed partial class NowPlayingCanvas : BaseUserControl,
 
         InitSpectrumAnalyzer();
         _ndiHook.Close();
-        InitSpoutHook(sender);
+        _canvasControl = sender;
+        // Spout 发送端只在开关打开时建立，关闭状态不应在接收端（OBS 等）留下一个空源。
+        if (_lyricsWindowStatus?.IsSpoutOutputEnabled == true)
+            InitSpoutHook(sender);
+        else
+            _spoutHook.Close();
 
         RequestRelayout();
         TriggerRelayout();
@@ -1862,6 +1868,19 @@ public sealed partial class NowPlayingCanvas : BaseUserControl,
 
     private void LyricsWindowStatus_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // Spout / NDI 开关就是“信号输出开关”：开＝接收端能看到源并持续出帧，关＝源直接消失。
+        if (e.PropertyName == nameof(LyricsWindowStatus.IsSpoutOutputEnabled))
+        {
+            if (_lyricsWindowStatus?.IsSpoutOutputEnabled == true)
+            {
+                if (_canvasControl is { } canvas) InitSpoutHook(canvas);
+            }
+            else
+            {
+                _spoutHook.Close();
+            }
+        }
+
         if (e.PropertyName == nameof(LyricsWindowStatus.IsNdiOutputEnabled) &&
             _lyricsWindowStatus?.IsNdiOutputEnabled != true)
             _ndiHook.Close();
