@@ -89,13 +89,17 @@ public sealed partial class NowPlayingWindow : BaseWindow,
     // 正在执行停靠（切换 presenter 会同步触发 Changed，用这个标记避免把“全屏”设置写坏）
     private bool _parking;
 
+    // 启动时静默停靠：用户上次关掉了这个窗口，但它还在对外输出，需要建出来但不出现在屏幕上
+    private bool _parkOnStartup;
+
     protected override bool EnableAppThemeChangeSync => false;
 
     public LyricsWindowStatus LyricsWindowStatus { get; }
 
-    public NowPlayingWindow(LyricsWindowStatus status)
+    public NowPlayingWindow(LyricsWindowStatus status, bool parkOnStartup = false)
     {
         InitializeComponent();
+        _parkOnStartup = parkOnStartup;
         _wmm = new WindowMessageMonitor(this);
         _wmm.WindowMessageReceived += Wmm_WindowMessageReceived;
         _taskbarButtonCreatedMsg = User32.RegisterWindowMessage("TaskbarButtonCreated");
@@ -242,6 +246,13 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             {
                 this.Maximize();
             }
+        }
+
+        // 先挪到屏幕外再显示，这样启动阶段不会在舞台上闪一下，但画布已经可见、Spout/NDI 有源。
+        if (_parkOnStartup)
+        {
+            _parkOnStartup = false;
+            TryParkForBackgroundOutput();
         }
 
         if (!Visible) Activate();
@@ -696,8 +707,10 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
             var position = appWindow.Position;
             var size = appWindow.Size;
-            var width = Math.Max(size.Width, 1);
-            var height = Math.Max(size.Height, 1);
+
+            // 启动即停靠时窗口可能还没完成首次布局，尺寸还是 0，退回配置里的尺寸。
+            var width = size.Width >= 2 ? size.Width : (int)Math.Max(LyricsWindowStatus.WindowBounds.Width, 1);
+            var height = size.Height >= 2 ? size.Height : (int)Math.Max(LyricsWindowStatus.WindowBounds.Height, 1);
 
             // 退出全屏后窗口会带上边框，客户区比外框小；补上差值，保证 NDI/Spout 输出分辨率不变。
             var client = appWindow.ClientSize;
