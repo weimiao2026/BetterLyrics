@@ -143,13 +143,19 @@ public partial class App : Application
             // 自动打开歌词窗口逻辑
             if (settingsService.AppSettings.GeneralSettings.AutoStartLyricsWindow)
             {
-                // 用户上次手动关掉的窗口不再自动打开，直到他再次手动打开该窗口。
+                // 用户上次手动关掉的窗口默认不再弹出来；但它如果还在对外输出（Spout/NDI），
+                // 仍然要在后台建出来并停靠到屏幕外，直播端才能一直检测到信号。
                 var defaultStatus = settingsService.AppSettings.WindowBoundsRecords
-                    .Where(x => x.IsDefault && !x.IsAutoOpenSuppressed);
+                    .Where(x => x.IsDefault);
                 if (defaultStatus != null)
                 {
                     foreach (var item in defaultStatus)
                     {
+                        var suppressed = item.IsAutoOpenSuppressed;
+                        var wantsOutput = item.IsSpoutOutputEnabled || item.IsNdiOutputEnabled;
+
+                        // 只是被关掉、又不需要对外输出：不建窗口。
+                        if (suppressed && !wantsOutput) continue;
                         // 已绑定其他壁纸的窗口由 Wallpaper Engine 联动服务决定是否显示
                         if (IsBoundToInactiveWallpaper(item, activeWallpaperProjectPaths)) continue;
 
@@ -166,7 +172,7 @@ public partial class App : Application
                             continue;
                         }
 
-                        windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(item);
+                        windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(item, suppressed);
                         if (!settingsService.AppSettings.GeneralSettings.MultiNowPlayingWindowMode)
                         {
                             break;
