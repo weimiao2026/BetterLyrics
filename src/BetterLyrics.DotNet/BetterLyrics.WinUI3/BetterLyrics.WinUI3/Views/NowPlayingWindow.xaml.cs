@@ -22,6 +22,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using System;
+using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -114,6 +115,9 @@ public sealed partial class NowPlayingWindow : BaseWindow,
             status.IsWorkArea ? status.GetAppBarBounds() : status.WindowBounds);
 
         AppWindow.Closing += AppWindow_Closing;
+
+        // Spout/NDI 开关从“开”改成“关”时，如果窗口正为输出停靠在屏幕外，就把它真正关掉，避免留下一个看不见的空窗口。
+        LyricsWindowStatus.PropertyChanged += LyricsWindowStatus_PropertyChanged;
 
         RequestUpdateAlbumArtThemeColors();
 
@@ -762,6 +766,28 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         _logger.LogInformation("Restored parked lyrics window \"{Name}\".", LyricsWindowStatus.Name);
     }
 
+    private void LyricsWindowStatus_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(LyricsWindowStatus.IsSpoutOutputEnabled) or
+            nameof(LyricsWindowStatus.IsNdiOutputEnabled)))
+            return;
+
+        // 只处理“停靠中且输出已全部关闭”的情况：此时窗口唯一的用途就是出帧，留着没有意义。
+        if (_parkedBounds == null || IsUsedForExternalOutput) return;
+
+        // 开关是在这个窗口的设置页里点的，直接关窗会打断那次属性写入，排到下一轮消息里再关。
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_parkedBounds == null || IsUsedForExternalOutput) return;
+
+            _logger.LogInformation(
+                "Spout/NDI output disabled for parked window \"{Name}\"; closing it.",
+                LyricsWindowStatus.Name);
+
+            _windowManagerProvider.CloseWindow(this);
+        });
+    }
+
     protected override void OnClosed()
     {
         StopOverlayInputHelper();
@@ -772,6 +798,8 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
         AppWindow?.Changed -= AppWindow_Changed;
         AppWindow?.Closing -= AppWindow_Closing;
+        LyricsWindowStatus.PropertyChanged -= LyricsWindowStatus_PropertyChanged;
+        LyricsWindowStatus.IsClosingProgrammatically = false;
 
         _wmm?.WindowMessageReceived -= Wmm_WindowMessageReceived;
         _wmm?.Dispose();
