@@ -26,7 +26,7 @@ public interface IWindowManagerProvider
     object? OpenOrShowWindow(WindowType windowType, object? windowParameter = null);
 
     T? GetWindow<T>();
-    T OpenOrShowWindow<T>(LyricsWindowStatus? status = null);
+    T OpenOrShowWindow<T>(LyricsWindowStatus? status = null, bool parkOnStartup = false);
 
     List<T> GetWindows<T>();
 
