@@ -632,12 +632,25 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
         var exitOnClose = _settingsService.AppSettings.GeneralSettings.ExitOnLyricsWindowClosed;
 
-        // 用户主动关闭且该窗口正在承担 Spout/NDI 输出时，不销毁窗口，改为停靠到屏幕外继续出帧。
-        // 否则画布 Unloaded 会关闭输出源，NDI/Spout 直接断流（隐藏/最小化同样会停止渲染）。
-        if (!LyricsWindowStatus.IsClosingProgrammatically && !exitOnClose && TryParkForBackgroundOutput())
+        if (!LyricsWindowStatus.IsClosingProgrammatically && !exitOnClose)
         {
-            args.Cancel = true;
-            return;
+            // 记住这次“用户手动关闭”：下次启动不再自动打开这个窗口，
+            // 直到用户自己把它打开一次（OpenOrShowWindow 会把标记清零）。
+            if (!LyricsWindowStatus.IsAutoOpenSuppressed)
+            {
+                LyricsWindowStatus.IsAutoOpenSuppressed = true;
+                _logger.LogInformation(
+                    "Lyrics window \"{Name}\" closed by user; auto-open suppressed until reopened.",
+                    LyricsWindowStatus.Name);
+            }
+
+            // 用户主动关闭且该窗口正在承担 Spout/NDI 输出时，不销毁窗口，改为停靠到屏幕外继续出帧。
+            // 否则画布 Unloaded 会关闭输出源，NDI/Spout 直接断流（隐藏/最小化同样会停止渲染）。
+            if (TryParkForBackgroundOutput())
+            {
+                args.Cancel = true;
+                return;
+            }
         }
 
         if (exitOnClose)
