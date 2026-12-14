@@ -97,6 +97,8 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
     public LyricsWindowStatus LyricsWindowStatus { get; }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> OutputGuardTimes = new();
+
     public NowPlayingWindow(LyricsWindowStatus status, bool parkOnStartup = false)
     {
         InitializeComponent();
@@ -766,6 +768,56 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         _logger.LogInformation("Restored parked lyrics window \"{Name}\".", LyricsWindowStatus.Name);
     }
 
+    /// <summary>
+    /// 窗口被销毁时，如果它还在承担 Spout/NDI 输出，就延迟一点把它以「停靠」方式重新建出来。
+    /// 这样输出源永远不依赖用户是否点过关闭、也不依赖任何关闭路径的实现细节。
+    /// </summary>
+    private void ScheduleOutputGuard()
+    {
+        // 只保默认窗口：切换窗口模式时旧窗口被程序化关闭属于正常行为，不必强行重建。
+        if (!IsUsedForExternalOutput || !LyricsWindowStatus.IsDefault) return;
+
+        var status = LyricsWindowStatus;
+
+        // 防止“重建 → 又被关掉 → 再重建”的空转。
+        var now = DateTime.UtcNow;
+        if (OutputGuardTimes.TryGetValue(status.Name, out var last) && (now - last).TotalSeconds < 10) return;
+        OutputGuardTimes[status.Name] = now;
+
+        _ = Task.Delay(1200).ContinueWith(_ =>
+        {
+            if (!(status.IsSpoutOutputEnabled || status.IsNdiOutputEnabled)) return;
+
+            _appUIThreadProvider.Execute(() =>
+            {
+                if (!(status.IsSpoutOutputEnabled || status.IsNdiOutputEnabled)) return;
+                if (_windowManagerProvider.GetNowPlayingWindow(status) != null) return;
+
+                _logger.LogInformation(
+                    "Lyrics window \"{Name}\" was closed while Spout/NDI output is enabled; recreating it parked.",
+                    status.Name);
+
+                _windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(status, parkOnStartup: true);
+            });
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// 用户在「显示器布局」里关闭投屏：只把窗口从舞台上撤下来，不销毁窗口、不改用户隐藏状态。
+    /// 开着 Spout/NDI 时窗口停靠到屏幕外继续出帧；没有任何输出时才允许真正关闭。
+    /// 返回 true 表示窗口已停靠、仍然存在（调用方不要再走关闭流程）。
+    /// </summary>
+    public bool HideFromProjection()
+    {
+        LyricsWindowStatus.IsAutoOpenSuppressed = true;
+
+        if (TryParkForBackgroundOutput()) return true;
+
+        // 这个窗口没有承担输出（或本身是壁纸/停靠模式），交给调用方走正常关闭。
+        LyricsWindowStatus.IsAutoOpenSuppressed = false;
+        return false;
+    }
+
     private void LyricsWindowStatus_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is not (nameof(LyricsWindowStatus.IsSpoutOutputEnabled) or
@@ -790,6 +842,10 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
     protected override void OnClosed()
     {
+        // 兜底：只要 Spout/NDI 还开着，这个窗口就不该消失。
+        // 任何路径（程序化关闭、切换模式、外部命令）真把它销毁了，就在这里静默重建一个停靠窗口，保证信号源持续可抓。
+        ScheduleOutputGuard();
+
         StopOverlayInputHelper();
 
         DetachXamlEventHandlers();
