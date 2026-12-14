@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
 namespace BetterLyrics.WinUI3.Services;
@@ -32,6 +33,10 @@ public sealed class LyricsWindowVisibilityService : ILyricsWindowVisibilityServi
     private readonly ILogger<LyricsWindowVisibilityService> _logger;
 
     private readonly Dictionary<LyricsWindowStatus, Debouncer> _debouncers =
+        new(ReferenceEqualityComparer.Instance);
+
+    // 已经订阅过 Spout/NDI 开关变化的模式，避免重复订阅。
+    private readonly HashSet<LyricsWindowStatus> _outputWatchers =
         new(ReferenceEqualityComparer.Instance);
 
     private volatile bool _initialized;
@@ -63,6 +68,11 @@ public sealed class LyricsWindowVisibilityService : ILyricsWindowVisibilityServi
     {
         if (_initialized) return;
         _initialized = true;
+
+        foreach (var status in _settingsService.AppSettings.WindowBoundsRecords.ToList())
+        {
+            WatchOutputSwitches(status);
+        }
 
         _appUIThreadProvider.Execute(() => ReevaluateAll(allowCreate: true));
     }
@@ -176,6 +186,8 @@ public sealed class LyricsWindowVisibilityService : ILyricsWindowVisibilityServi
     {
         if (!IsManaged(status)) return;
 
+        WatchOutputSwitches(status);
+
         var window = _windowManagerProvider.GetNowPlayingWindow(status) as NowPlayingWindow;
 
         // 已停靠到屏幕外（用户关闭但仍在承担 Spout/NDI 输出）的窗口不再参与可见性策略，
@@ -276,4 +288,41 @@ public sealed class LyricsWindowVisibilityService : ILyricsWindowVisibilityServi
 
     private bool IsManaged(LyricsWindowStatus status) =>
         _settingsService.AppSettings.WindowBoundsRecords.Contains(status);
+
+    /// <summary>
+    /// Spout / NDI 开关是独立的“信号输出开关”，与「显示器布局」里的投屏开关互不影响。
+    /// 只要某个模式把输出打开，就必须有一个窗口在跑（没有就静默创建一个停靠窗口），
+    /// 这样接收端在关掉投屏之后依然能一直抓到源。
+    /// </summary>
+    private void WatchOutputSwitches(LyricsWindowStatus status)
+    {
+        if (!_outputWatchers.Add(status)) return;
+
+        status.PropertyChanged += OnStatusOutputSwitchChanged;
+    }
+
+    private void OnStatusOutputSwitchChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(LyricsWindowStatus.IsSpoutOutputEnabled) or
+            nameof(LyricsWindowStatus.IsNdiOutputEnabled)))
+            return;
+
+        if (sender is not LyricsWindowStatus status) return;
+        if (!status.IsSpoutOutputEnabled && !status.IsNdiOutputEnabled) return;
+
+        _appUIThreadProvider.Execute(() => EnsureOutputWindow(status));
+    }
+
+    private void EnsureOutputWindow(LyricsWindowStatus status)
+    {
+        if (!IsManaged(status)) return;
+        if (!status.IsSpoutOutputEnabled && !status.IsNdiOutputEnabled) return;
+        if (_windowManagerProvider.GetNowPlayingWindow(status) != null) return;
+
+        _logger.LogInformation(
+            "Spout/NDI output enabled for \"{Name}\" without a lyrics window; creating a parked one.",
+            status.Name);
+
+        _windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(status, parkOnStartup: true);
+    }
 }
