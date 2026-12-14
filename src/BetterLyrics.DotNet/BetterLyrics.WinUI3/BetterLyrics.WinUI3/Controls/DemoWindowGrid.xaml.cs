@@ -109,7 +109,12 @@ public sealed partial class DemoWindowGrid : UserControl
     {
         var data = (LyricsWindowStatus)((FrameworkElement)sender).DataContext;
         var window = _windowManagerProvider.GetNowPlayingWindow(data);
-        if (window != null) _windowManagerProvider.CloseWindow(window);
+        if (window != null)
+        {
+            // 用户在窗口管理里手动关闭：记住这次操作，下次启动不再自动打开。
+            data.IsAutoOpenSuppressed = true;
+            _windowManagerProvider.CloseWindow(window);
+        }
     }
 
     private void OpenButton_Click(object sender, RoutedEventArgs e)
