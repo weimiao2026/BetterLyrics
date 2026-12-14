@@ -143,7 +143,9 @@ public partial class App : Application
             // 自动打开歌词窗口逻辑
             if (settingsService.AppSettings.GeneralSettings.AutoStartLyricsWindow)
             {
-                var defaultStatus = settingsService.AppSettings.WindowBoundsRecords.Where(x => x.IsDefault);
+                // 用户上次手动关掉的窗口不再自动打开，直到他再次手动打开该窗口。
+                var defaultStatus = settingsService.AppSettings.WindowBoundsRecords
+                    .Where(x => x.IsDefault && !x.IsAutoOpenSuppressed);
                 if (defaultStatus != null)
                 {
                     foreach (var item in defaultStatus)
