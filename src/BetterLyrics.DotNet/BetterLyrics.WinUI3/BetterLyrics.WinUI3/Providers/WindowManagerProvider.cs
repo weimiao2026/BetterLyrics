@@ -298,6 +298,15 @@ public class WindowManagerProvider : IWindowManagerProvider
 
     public T OpenOrShowWindow<T>(LyricsWindowStatus? status = null)
     {
+        // 有人（用户）要这个歌词窗口，就撤销“上次手动关闭”的记忆，下次启动恢复自动打开。
+        if (typeof(T) == typeof(NowPlayingWindow) && status is { IsAutoOpenSuppressed: true })
+        {
+            status.IsAutoOpenSuppressed = false;
+            _logger.LogInformation(
+                "Cleared auto-open suppression for lyrics window \"{Name}\".",
+                status.Name);
+        }
+
         var window = _activeWindows.Find(w =>
             (typeof(T) != typeof(NowPlayingWindow) && w is T) ||
             (typeof(T) == typeof(NowPlayingWindow) && w is T && ((NowPlayingWindow)w).LyricsWindowStatus == status)
