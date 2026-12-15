@@ -7,9 +7,11 @@ namespace BetterLyrics.Core.Interfaces.Providers;
 public interface IKugouTimelineProvider
 {
     /// <summary>
-    /// 播放位置变化（单位：秒）
+    /// 播放位置变化（单位：秒）。第二个参数是本曲总时长（单位：秒，未知时为 0）。
+    /// 酷狗向 SMTC 同时上报 0 的位置与 0 的时长，这里把读到的真实时长一并传出，
+    /// 供歌词搜索按版本筛选、任务栏进度等使用。
     /// </summary>
-    event Action<double>? OnPositionChanged;
+    event Action<double, double>? OnPositionChanged;
 
     /// <summary>
     /// 是否已经定位到有效字段并处于跟踪状态
