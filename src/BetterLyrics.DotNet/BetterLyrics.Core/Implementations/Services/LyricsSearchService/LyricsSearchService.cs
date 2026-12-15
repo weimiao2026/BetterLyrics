@@ -653,12 +653,63 @@ public class LyricsSearchService : ILyricsSearchService
 
         if (jArr.ValueKind == JsonValueKind.Array && jArr.GetArrayLength() > 0)
         {
-            var first = jArr[0];
-            original = first.GetProperty("syncedLyrics").GetString();
-            searchedTitle = first.GetProperty("trackName").GetString();
-            searchedArtist = first.GetProperty("artistName").GetString();
-            searchedAlbum = first.GetProperty("albumName").GetString();
-            searchedDuration = first.GetProperty("duration").GetDouble();
+            // 同一首歌在 LrcLib 上常有多个版本（例如 4:23 与 4:48），歌词时间轴是按各自音频写的，
+            // 取错版本会整体错位且越往后差得越多。因此不能直接取第一条，
+            // 要按「元数据相似度 + 时长接近度」在全部候选里挑一次。
+            var hasTrackDuration = songInfo.Duration > 1;
+            var found = false;
+            var bestScore = -1;
+            var bestDurationDiff = double.MaxValue;
+
+            foreach (var candidate in jArr.EnumerateArray())
+            {
+                var candidateLyrics = candidate.TryGetProperty("syncedLyrics", out var sl) ? sl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(candidateLyrics)) continue;
+
+                var candidateTitle = candidate.TryGetProperty("trackName", out var tn) ? tn.GetString() : null;
+                var candidateArtist = candidate.TryGetProperty("artistName", out var an) ? an.GetString() : null;
+                var candidateAlbum = candidate.TryGetProperty("albumName", out var alb) ? alb.GetString() : null;
+                var candidateDuration = candidate.TryGetProperty("duration", out var du) && du.ValueKind == JsonValueKind.Number
+                    ? du.GetDouble()
+                    : (double?)null;
+
+                var score = MetadataComparer.CalculateScore(
+                    songInfo, candidateTitle, candidateArtist, candidateAlbum, candidateDuration);
+
+                var durationDiff = hasTrackDuration && candidateDuration is double cd
+                    ? Math.Abs(songInfo.Duration - cd)
+                    : 0;
+
+                var isBetter = !found ||
+                               score > bestScore ||
+                               (score == bestScore && durationDiff < bestDurationDiff);
+                if (!isBetter) continue;
+
+                found = true;
+                bestScore = score;
+                bestDurationDiff = durationDiff;
+                original = candidateLyrics;
+                searchedTitle = candidateTitle;
+                searchedArtist = candidateArtist;
+                searchedAlbum = candidateAlbum;
+                searchedDuration = candidateDuration;
+            }
+
+            if (found && hasTrackDuration)
+            {
+                if (bestDurationDiff > 10)
+                {
+                    _logger.LogWarning(
+                        "LrcLib: no candidate matches the track duration {TrackDuration:F1}s; the closest one is {LyricDuration:F1}s away (diff {Diff:F1}s), lyrics may be out of sync.",
+                        songInfo.Duration, searchedDuration ?? 0, bestDurationDiff);
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "LrcLib: picked the candidate closest in duration ({LyricDuration:F1}s vs track {TrackDuration:F1}s, diff {Diff:F1}s) among {Count} results.",
+                        searchedDuration ?? 0, songInfo.Duration, bestDurationDiff, jArr.GetArrayLength());
+                }
+            }
         }
 
         lyricsSearchResult.Raw = original;
