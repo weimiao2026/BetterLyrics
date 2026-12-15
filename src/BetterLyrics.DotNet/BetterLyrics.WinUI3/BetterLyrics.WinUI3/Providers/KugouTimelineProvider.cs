@@ -37,7 +37,7 @@ public sealed class KugouTimelineProvider : IKugouTimelineProvider
 
     private const long MaxRaw = 36_000_000_000;
 
-    private const int MaxProcesses = 3;
+    private const int MaxProcesses = 6;
     private const long MaxScanBytes = 900L * 1024 * 1024;
     private const int ChunkSize = 4 * 1024 * 1024;
     private const int TrackPollMs = 200;
@@ -198,7 +198,8 @@ public sealed class KugouTimelineProvider : IKugouTimelineProvider
         try
         {
             processes = Process.GetProcessesByName(KuGouProcessName)
-                .OrderByDescending(p => p.WorkingSet64)
+                .OrderByDescending(p => p.MainWindowHandle != IntPtr.Zero)
+                .ThenByDescending(p => p.WorkingSet64)
                 .Take(MaxProcesses)
                 .ToArray();
         }
