@@ -176,6 +176,32 @@ public abstract partial class GsmtcServiceBase : ObservableObject, IGsmtcService
     /// </summary>
     protected void ApplyExternalCurrentPosition(TimeSpan position) => CurrentPosition = position;
 
+    /// <summary>
+    /// 供外部时间轴数据源补充本曲总时长（单位：秒）。
+    /// <para>
+    /// 部分播放器（酷狗）向 SMTC 上报的时长恒为 0，而时长在歌词匹配里占 30% 权重，
+    /// 缺了它就只能靠歌名/歌手选版本，容易配到时长不同的同一首歌（例如 4:23 与 4:48 两个版本），
+    /// 表现为歌词整体错位且越往后差得越多。这里补入真实时长，
+    /// 并在「歌词已经按未知时长搜过一次」时自动重搜一次，让版本筛选生效。
+    /// </para>
+    /// </summary>
+    protected void ApplyExternalDuration(double seconds)
+    {
+        if (seconds < 20 || seconds > 4 * 3600) return;
+        if (CurrentSongInfo == SongInfoExtensions.Placeholder) return;
+
+        // 播放位置已经超过这个时长，说明读到的是上一首的残留或别的对象，先不采信
+        if (CurrentPosition.TotalSeconds > seconds + 5) return;
+
+        if (Math.Abs(CurrentSongInfo.DurationMs - seconds * 1000) < 1000) return;
+
+        CurrentSongInfo.DurationMs = seconds * 1000;
+        UpdateTargetScrobbledDuration();
+        OnPresenceUpdateRequested();
+
+        ApplyExternalDurationToLyrics(seconds);
+    }
+
     protected abstract IMediaSessionProvider? GetCurrentDesiredSession();
 
     /// <summary>
@@ -688,6 +714,9 @@ public abstract partial class GsmtcServiceBase : ObservableObject, IGsmtcService
             UpdateCurrentMediaSourceProviderInfoPositionOffset();
             OnPresenceUpdateRequested();
             OnSongInfoApplied();
+
+            // 切歌后时长需要重新获取（酷狗等播放器 SMTC 恒上报 0，由外部时间轴补齐）
+            ResetLyricsSearchDuration();
 
             UpdateLyrics();
             UpdateAlbumArt();
