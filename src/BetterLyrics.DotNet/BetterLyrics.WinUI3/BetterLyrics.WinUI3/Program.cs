@@ -357,6 +357,7 @@ public class Program
             .AddSingleton<IStringConverterProvider, StringConverterProvider>()
             .AddSingleton<ISystemUIProvider, SystemUIProvider>()
             .AddSingleton<IUniversalMemoryReaderProvider, UniversalMemoryReaderProvider>()
+            .AddSingleton<IKugouTimelineProvider, KugouTimelineProvider>()
             .AddSingleton<IAppUIThreadProvider, AppUIThreadProvider>()
             .AddSingleton<IGlobalToastProvider, GlobalToastProvider>()
             .AddSingleton<IConfirmDialogProvider, ConfirmDialogProvider>()
