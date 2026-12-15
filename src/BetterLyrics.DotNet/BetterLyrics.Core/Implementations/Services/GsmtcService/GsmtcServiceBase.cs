@@ -170,6 +170,12 @@ public abstract partial class GsmtcServiceBase : ObservableObject, IGsmtcService
     protected virtual void OnCurrentPositionChangedCore(TimeSpan value) { }
     protected virtual void OnCurrentMediaSourceProviderInfoChangedCore(MediaSourceProviderInfo? value) { }
 
+    /// <summary>
+    /// 供外部时间轴数据源（例如酷狗只读内存读取器）写入播放位置。
+    /// <see cref="CurrentPosition"/> 的 setter 为 private，子类需要经由本方法赋值。
+    /// </summary>
+    protected void ApplyExternalCurrentPosition(TimeSpan position) => CurrentPosition = position;
+
     protected abstract IMediaSessionProvider? GetCurrentDesiredSession();
 
     /// <summary>
