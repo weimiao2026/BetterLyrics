@@ -162,7 +162,7 @@ public class GsmtcService : GsmtcServiceBase,
         {
             if (!IsMediaSourceTimelineSyncEnabled(CurrentSongInfo.PlayerId)) return;
 
-            CurrentPosition = TimeSpan.FromSeconds(seconds);
+            ApplyExternalCurrentPosition(TimeSpan.FromSeconds(seconds));
         });
     }
 
