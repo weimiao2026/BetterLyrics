@@ -145,13 +145,14 @@ public sealed class KugouTimelineProvider : IKugouTimelineProvider
     private bool _isTracking;
     private long _lastRaw = -1;
     private long _lastEmittedMs = -1;
+    private long _lastEmittedDurationTicks = -1;
 
     public KugouTimelineProvider(ILogger<KugouTimelineProvider> logger)
     {
         _logger = logger;
     }
 
-    public event Action<double>? OnPositionChanged;
+    public event Action<double, double>? OnPositionChanged;
 
     public bool IsTracking => _isTracking;
 
@@ -249,6 +250,7 @@ public sealed class KugouTimelineProvider : IKugouTimelineProvider
         _vtable = 0;
         _lastRaw = -1;
         _lastEmittedMs = -1;
+        _lastEmittedDurationTicks = -1;
 
         if (_hProcess != IntPtr.Zero)
         {
@@ -554,11 +556,14 @@ public sealed class KugouTimelineProvider : IKugouTimelineProvider
         var seconds = raw * RawToSeconds;
         if (seconds < 0) seconds = 0;
 
+        var durationSeconds = duration > 0 ? duration * RawToSeconds : 0;
+
         var ms = (long)(seconds * 1000);
-        if (ms != _lastEmittedMs)
+        if (ms != _lastEmittedMs || duration != _lastEmittedDurationTicks)
         {
             _lastEmittedMs = ms;
-            OnPositionChanged?.Invoke(seconds);
+            _lastEmittedDurationTicks = duration;
+            OnPositionChanged?.Invoke(seconds, durationSeconds);
         }
 
         Thread.Sleep(TrackPollMs);
