@@ -156,10 +156,14 @@ public class GsmtcService : GsmtcServiceBase,
     private static bool IsKuGouProvider(string? provider) =>
         string.Equals(provider, "KuGou.exe", StringComparison.OrdinalIgnoreCase);
 
-    private void KugouTimeline_OnPositionChanged(double seconds)
+    private void KugouTimeline_OnPositionChanged(double seconds, double durationSeconds)
     {
         _appUIThreadProvider.Execute(() =>
         {
+            // 酷狗 SMTC 上报的总时长恒为 0，歌词搜索因此拿不到时长、容易配到版本不符的歌词；
+            // 这里补入内存读到的真实时长。
+            ApplyExternalDuration(durationSeconds);
+
             if (!IsMediaSourceTimelineSyncEnabled(CurrentSongInfo.PlayerId)) return;
 
             ApplyExternalCurrentPosition(TimeSpan.FromSeconds(seconds));
