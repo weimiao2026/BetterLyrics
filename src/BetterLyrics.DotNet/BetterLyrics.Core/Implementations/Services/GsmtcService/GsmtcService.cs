@@ -34,6 +34,9 @@ public class GsmtcService : GsmtcServiceBase,
     private readonly IUniversalMemoryReaderProvider _memoryReader =
         Ioc.Default.GetRequiredService<IUniversalMemoryReaderProvider>();
 
+    private readonly IKugouTimelineProvider _kugouTimeline =
+        Ioc.Default.GetRequiredService<IKugouTimelineProvider>();
+
     public GsmtcService(
     ISettingsService settingsService,
     IAlbumArtSearchService albumArtSearchService,
@@ -83,6 +86,8 @@ public class GsmtcService : GsmtcServiceBase,
 
     protected override void OnPlaybackStateApplied(bool isPlaying)
     {
+        _kugouTimeline.SetPlaying(isPlaying);
+
         if (isPlaying)
         {
             _scrobbleTimer.Change(0, 1000);
@@ -130,6 +135,35 @@ public class GsmtcService : GsmtcServiceBase,
                 _memoryReader.OnProgressChanged += UniversalMemoryReader_OnProgressChanged;
             }
         }
+
+        // 酷狗：SMTC 上报的播放进度恒为 0，改用只读内存读取器补齐真实播放位置。
+        // 读取器按会话定位一次并缓存地址，切歌时不重建（对象通常复用），
+        // 只有在地址失效或位置停止推进时才后台重新定位。
+        if (providerInfo is { IsTimelineSyncEnabled: true } && IsKuGouProvider(providerInfo.Provider))
+        {
+            _kugouTimeline.OnPositionChanged -= KugouTimeline_OnPositionChanged;
+            _kugouTimeline.OnPositionChanged += KugouTimeline_OnPositionChanged;
+            _kugouTimeline.SetPlaying(CurrentIsPlaying);
+            _kugouTimeline.Start();
+            _logger.LogInformation("KuGou timeline reader attached (tracking: {tracking})", _kugouTimeline.IsTracking);
+        }
+        else
+        {
+            _kugouTimeline.Stop();
+        }
+    }
+
+    private static bool IsKuGouProvider(string? provider) =>
+        string.Equals(provider, "KuGou.exe", StringComparison.OrdinalIgnoreCase);
+
+    private void KugouTimeline_OnPositionChanged(double seconds)
+    {
+        _appUIThreadProvider.Execute(() =>
+        {
+            if (!IsMediaSourceTimelineSyncEnabled(CurrentSongInfo.PlayerId)) return;
+
+            CurrentPosition = TimeSpan.FromSeconds(seconds);
+        });
     }
 
     protected override void OnCurrentIsPlayingChangedCore(bool value)
@@ -139,6 +173,9 @@ public class GsmtcService : GsmtcServiceBase,
 
     protected override void OnCurrentPositionChangedCore(TimeSpan value)
     {
+        // 酷狗等播放器不上报总时长，这里避免 0/0 或 x/0 传给任务栏进度
+        if (CurrentSongInfo.Duration <= 0) return;
+
         _windowManagerProvider.SetTaskbarProgressValue(WindowType.NowPlayingWindow, value.TotalSeconds / CurrentSongInfo.Duration);
     }
 
