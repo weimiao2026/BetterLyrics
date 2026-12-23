@@ -651,15 +651,18 @@ public sealed partial class NowPlayingWindow : BaseWindow,
 
         if (!LyricsWindowStatus.IsClosingProgrammatically && !exitOnClose)
         {
-            // 记住这次“用户手动关闭”：下次启动不再自动打开这个窗口，
-            // 直到用户自己把它打开一次（OpenOrShowWindow 会把标记清零）。
+            // 记住这次“用户手动关闭”：下次启动不再把这个窗口投到屏幕上，
+            // 直到用户自己把它打开一次（OpenOrShowWindow 会把意愿改回“开”）。
+            // 立即落盘，避免关机/杀进程时丢掉最后一次操作。
+            LyricsWindowStatus.IsProjectionEnabled = false;
             if (!LyricsWindowStatus.IsAutoOpenSuppressed)
             {
                 LyricsWindowStatus.IsAutoOpenSuppressed = true;
                 _logger.LogInformation(
-                    "Lyrics window \"{Name}\" closed by user; auto-open suppressed until reopened.",
+                    "Lyrics window \"{Name}\" closed by user; projection disabled and saved.",
                     LyricsWindowStatus.Name);
             }
+            _settingsService.TryWriteImmediately();
 
             // 用户主动关闭且该窗口正在承担 Spout/NDI 输出时，不销毁窗口，改为停靠到屏幕外继续出帧。
             // 否则画布 Unloaded 会关闭输出源，NDI/Spout 直接断流（隐藏/最小化同样会停止渲染）。
@@ -809,13 +812,21 @@ public sealed partial class NowPlayingWindow : BaseWindow,
     /// </summary>
     public bool HideFromProjection()
     {
+        // 用户关掉投屏：这是要记住的意愿，立即落盘，下次开机就保持“不上屏”。
+        LyricsWindowStatus.IsProjectionEnabled = false;
         LyricsWindowStatus.IsAutoOpenSuppressed = true;
+        _settingsService.TryWriteImmediately();
 
-        if (TryParkForBackgroundOutput()) return true;
+        var parked = TryParkForBackgroundOutput();
 
-        // 这个窗口没有承担输出（或本身是壁纸/停靠模式），交给调用方走正常关闭。
-        LyricsWindowStatus.IsAutoOpenSuppressed = false;
-        return false;
+        if (!parked)
+        {
+            _logger.LogInformation(
+                "Lyrics window \"{Name}\" projection disabled; window will be closed.",
+                LyricsWindowStatus.Name);
+        }
+
+        return parked;
     }
 
     private void LyricsWindowStatus_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1281,4 +1292,4 @@ public sealed partial class NowPlayingWindow : BaseWindow,
         if (message.Sender == LyricsWindowStatus)
             OnTitleBarAreaChanged();
     }
-}
+    }
