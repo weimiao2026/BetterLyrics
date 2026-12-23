@@ -141,38 +141,58 @@ public partial class App : Application
             _ = windowManagerProvider.OpenOrShowWindow<LyricsWindowSwitchWindow>();
 
             // 自动打开歌词窗口逻辑
-            if (settingsService.AppSettings.GeneralSettings.AutoStartLyricsWindow)
             {
-                // 用户上次手动关掉的窗口默认不再弹出来；但它如果还在对外输出（Spout/NDI），
-                // 仍然要在后台建出来并停靠到屏幕外，直播端才能一直检测到信号。
+                var autoStartLyricsWindow = settingsService.AppSettings.GeneralSettings.AutoStartLyricsWindow;
+
+                // 启动决策只看「投屏开关」的持久状态 IsProjectionEnabled：
+                //   · 上次是开 → 正常投到目标显示器；
+                //   · 上次是关 → 只在承担 Spout/NDI 输出时静默建窗并停靠到屏幕外，保住信号源。
+                // 停靠动作本身不改写这个状态，否则两次开机就会在“开/关”之间来回翻转。
                 var defaultStatus = settingsService.AppSettings.WindowBoundsRecords
                     .Where(x => x.IsDefault);
                 if (defaultStatus != null)
                 {
                     foreach (var item in defaultStatus)
                     {
-                        var suppressed = item.IsAutoOpenSuppressed;
                         var wantsOutput = item.IsSpoutOutputEnabled || item.IsNdiOutputEnabled;
+                        var wantsProjection = item.IsProjectionEnabled && autoStartLyricsWindow;
 
-                        // 只是被关掉、又不需要对外输出：不建窗口。
-                        if (suppressed && !wantsOutput) continue;
+                        // 既不上屏、也不需要对外输出：不建窗口。
+                        if (!wantsProjection && !wantsOutput) continue;
                         // 已绑定其他壁纸的窗口由 Wallpaper Engine 联动服务决定是否显示
                         if (IsBoundToInactiveWallpaper(item, activeWallpaperProjectPaths)) continue;
 
-                        // 绑定显示器当前不可用时不要自动打开，否则窗口只会落到错误的屏幕上。
-                        // 用户可在歌词窗口切换器中看到提示并先改绑显示器。
-                        if ((!string.IsNullOrEmpty(item.MonitorDeviceName) ||
-                             !string.IsNullOrEmpty(item.MonitorDevicePath)) &&
-                            !monitorProvider.IsMonitorConnected(item.MonitorDevicePath, item.MonitorEdid,
-                                item.MonitorDeviceName))
+                        var monitorReady =
+                            (string.IsNullOrEmpty(item.MonitorDeviceName) &&
+                             string.IsNullOrEmpty(item.MonitorDevicePath)) ||
+                            monitorProvider.IsMonitorConnected(item.MonitorDevicePath, item.MonitorEdid,
+                                item.MonitorDeviceName);
+
+                        // 屏幕没就绪时不再直接放弃：先把窗口建出来（不占屏幕、照样出帧），
+                        // 再接一个后台等待，等外接屏枚举完成后自动把它投上去。
+                        windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(item,
+                            parkOnStartup: !wantsProjection || !monitorReady);
+
+                        if (wantsProjection && !monitorReady)
                         {
                             _logger.LogInformation(
-                                "Skipped auto-opening lyrics window \"{Name}\": bound monitor is unavailable.",
+                                "Bound monitor of lyrics window \"{Name}\" is not ready yet; window parked, projection will follow.",
                                 item.Name);
-                            continue;
+                            ScheduleProjectionWhenMonitorReady(item, monitorProvider, windowManagerProvider);
+                        }
+                        else if (wantsProjection)
+                        {
+                            _logger.LogInformation(
+                                "Restored lyrics window \"{Name}\" from last projection state (enabled).",
+                                item.Name);
+                        }
+                        else
+                        {
+                            _logger.LogInformation(
+                                "Lyrics window \"{Name}\" stayed off-screen: projection is disabled (keeping Spout/NDI alive).",
+                                item.Name);
                         }
 
-                        windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(item, suppressed);
                         if (!settingsService.AppSettings.GeneralSettings.MultiNowPlayingWindowMode)
                         {
                             break;
@@ -196,6 +216,59 @@ public partial class App : Application
             System.Windows.Forms.MessageBox.Show(ex.Message, "HandleNormalLaunch: Fatal error", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
             Environment.Exit(1);
         }
+    }
+
+    /// <summary>
+    /// 开机时外接屏常常比应用晚几秒才枚举完成。这里轮询等待它出现，
+    /// 一旦就绪就把已停靠的歌词窗口投回目标显示器；用户期间改过投屏开关则立即放弃。
+    /// </summary>
+    private static void ScheduleProjectionWhenMonitorReady(LyricsWindowStatus status,
+        IMonitorProvider monitorProvider, IWindowManagerProvider windowManagerProvider)
+    {
+        var logger = Ioc.Default.GetRequiredService<ILogger<App>>();
+        var uiThreadProvider = Ioc.Default.GetRequiredService<IAppUIThreadProvider>();
+
+        _ = Task.Run(async () =>
+        {
+            for (var attempt = 0; attempt < 120; attempt++)
+            {
+                await Task.Delay(1000);
+
+                if (!status.IsProjectionEnabled) return;
+
+                var ready = (string.IsNullOrEmpty(status.MonitorDeviceName) &&
+                             string.IsNullOrEmpty(status.MonitorDevicePath)) ||
+                            monitorProvider.IsMonitorConnected(status.MonitorDevicePath, status.MonitorEdid,
+                                status.MonitorDeviceName);
+                if (!ready) continue;
+
+                uiThreadProvider.Execute(() =>
+                {
+                    if (!status.IsProjectionEnabled) return;
+
+                    var window = windowManagerProvider.GetNowPlayingWindow(status);
+                    if (window is NowPlayingWindow nowPlayingWindow)
+                    {
+                        nowPlayingWindow.RestoreFromOutputPark();
+                        logger.LogInformation(
+                            "Bound monitor of lyrics window \"{Name}\" is ready; projection restored.",
+                            status.Name);
+                    }
+                    else
+                    {
+                        windowManagerProvider.OpenOrShowWindow<NowPlayingWindow>(status);
+                        logger.LogInformation(
+                            "Bound monitor of lyrics window \"{Name}\" is ready; window created for projection.",
+                            status.Name);
+                    }
+                });
+                return;
+            }
+
+            logger.LogWarning(
+                "Bound monitor of lyrics window \"{Name}\" never appeared; window stays parked.",
+                status.Name);
+        });
     }
 
     private static bool IsBoundToInactiveWallpaper(LyricsWindowStatus status,

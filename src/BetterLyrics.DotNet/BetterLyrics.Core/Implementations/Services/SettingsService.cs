@@ -43,6 +43,8 @@ public class SettingsService : ISettingsService
 
         AppSettings = ReadAppSettings();
 
+        MigrateProjectionState();
+
         AppSettings.PropertyChanged += AppSettings_PropertyChanged;
 
         AppSettings.TranslationSettings.PropertyChanged += AppSettings_PropertyChanged;
@@ -341,6 +343,21 @@ public class SettingsService : ISettingsService
     private void AppSettings_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         WriteAppSettings();
+    }
+
+    /// <summary>
+    /// 旧版本只有「上次是否手动关掉窗口」这个标记。升级后用它初始化「投屏开关」的持久状态，
+    /// 保证关掉的窗口不会因为新字段默认 true 而突然冒出来。
+    /// </summary>
+    private void MigrateProjectionState()
+    {
+        foreach (var record in AppSettings.WindowBoundsRecords)
+        {
+            if (record.IsAutoOpenSuppressed)
+            {
+                record.IsProjectionEnabled = false;
+            }
+        }
     }
 
     private void AppSettings_PropertyChanged(object? sender, PropertyChangedEventArgs e)

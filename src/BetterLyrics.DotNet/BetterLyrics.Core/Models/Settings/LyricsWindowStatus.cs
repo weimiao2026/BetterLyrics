@@ -72,6 +72,13 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
     [ObservableProperty] public partial bool IsAutoOpenSuppressed { get; set; } = false;
 
     /// <summary>
+    /// 「投屏开关」的持久状态：用户是否希望这个歌词窗口出现在它的目标显示器上。
+    /// 只有用户操作（打开/关闭投屏、勾选默认窗口）才会改变它；停靠到屏幕外、
+    /// 可见性策略、启动时静默建窗都不会改它，这样重启后才能稳定回到上一次的状态。
+    /// </summary>
+    [ObservableProperty] public partial bool IsProjectionEnabled { get; set; } = true;
+
+    /// <summary>
     /// Runtime GDI source name (for example <c>\\.\DISPLAY1</c>) resolved from
     /// <see cref="MonitorDevicePath"/> on the current display topology. Do not use it as the
     /// persisted identity.
@@ -460,7 +467,11 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
     /// </summary>
     partial void OnIsDefaultChanged(bool value)
     {
-        if (value) IsAutoOpenSuppressed = false;
+        if (value)
+        {
+            IsAutoOpenSuppressed = false;
+            IsProjectionEnabled = true;
+        }
     }
 
     partial void OnIsKeepScreenOpenChanged(bool value) =>
@@ -480,6 +491,7 @@ public partial class LyricsWindowStatus : ObservableObject, ICloneable
             Name = Name,
             IsDefault = IsDefault,
             IsAutoOpenSuppressed = IsAutoOpenSuppressed,
+            IsProjectionEnabled = IsProjectionEnabled,
             MonitorDeviceName = MonitorDeviceName,
             MonitorDevicePath = MonitorDevicePath,
             MonitorEdid = MonitorEdid,
