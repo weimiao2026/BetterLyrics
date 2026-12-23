@@ -298,20 +298,27 @@ public class WindowManagerProvider : IWindowManagerProvider
 
     public T OpenOrShowWindow<T>(LyricsWindowStatus? status = null, bool parkOnStartup = false)
     {
-        // 有人（用户）要这个歌词窗口，就撤销“上次手动关闭”的记忆，下次启动恢复自动打开。
-        // parkOnStartup 是启动时给“被关掉但仍在对外输出”的窗口静默停靠，不算用户主动打开。
-        if (!parkOnStartup && typeof(T) == typeof(NowPlayingWindow) && status is { IsAutoOpenSuppressed: true })
-        {
-            status.IsAutoOpenSuppressed = false;
-            _logger.LogInformation(
-                "Cleared auto-open suppression for lyrics window \"{Name}\".",
-                status.Name);
-        }
-
         var window = _activeWindows.Find(w =>
             (typeof(T) != typeof(NowPlayingWindow) && w is T) ||
             (typeof(T) == typeof(NowPlayingWindow) && w is T && ((NowPlayingWindow)w).LyricsWindowStatus == status)
         );
+
+        // 只要不是“启动时静默停靠”（parkOnStartup），就视为用户要这个歌词窗口上屏：
+        // 把投屏意愿记成开并立即落盘，重启电脑后照旧恢复。
+        // 停靠路径（启动保信号、输出守卫重建、可见性策略补建）一律不改写这个意愿，
+        // 否则两次开机就会在“开/关”之间来回翻转。
+        if (!parkOnStartup && typeof(T) == typeof(NowPlayingWindow) && status is not null)
+        {
+            if (!status.IsProjectionEnabled || status.IsAutoOpenSuppressed)
+            {
+                status.IsProjectionEnabled = true;
+                status.IsAutoOpenSuppressed = false;
+                Ioc.Default.GetService<ISettingsService>()?.TryWriteImmediately();
+                _logger.LogInformation(
+                    "Lyrics window \"{Name}\" projection enabled; state saved.",
+                    status.Name);
+            }
+        }
 
         if (window == null)
         {
